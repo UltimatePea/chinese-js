@@ -10,6 +10,7 @@ class 甲言编译器 {
     this.当前字符 = this.源代码[0];
     this.输出 = '';
     this.缩进级别 = 0;
+    this.顶层定义 = []; // 跟踪顶层函数和变量名
   }
 
   // ===== 词法分析器 =====
@@ -205,6 +206,16 @@ class 甲言编译器 {
         this.跳过空白和注释();
       }
       
+      // 自动导出所有顶层定义
+      if (this.顶层定义.length > 0) {
+        this.输出 += '\n// 自动导出\n';
+        this.输出 += 'if (typeof module !== "undefined" && module.exports) {\n';
+        this.输出 += '  module.exports = {\n';
+        this.输出 += '    ' + this.顶层定义.join(', ') + '\n';
+        this.输出 += '  };\n';
+        this.输出 += '}\n';
+      }
+      
       return this.输出;
     } catch (错误) {
       const { 行号, 列号 } = this.获取位置信息();
@@ -253,6 +264,10 @@ class 甲言编译器 {
     } else {
       const 值 = this.表达式();
       this.输出 += `let ${变量名} = ${值};\n`;
+      // 如果在顶层（缩进级别为0），记录变量名
+      if (this.缩进级别 === 0) {
+        this.顶层定义.push(变量名);
+      }
     }
   }
 
@@ -301,6 +316,12 @@ class 甲言编译器 {
     
     // 编译函数体
     this.输出 += `function ${函数名}(${参数列表.join(', ')}) {\n`;
+    
+    // 如果在顶层，记录函数名
+    if (this.缩进级别 === 0) {
+      this.顶层定义.push(函数名);
+    }
+    
     this.缩进级别++;
     
     // 解析函数体内的语句
