@@ -226,7 +226,9 @@ class 甲言编译器 {
     // 检查是否是模块导入
     if (this.匹配关键字('模块')) {
       this.跳过空白和注释();
-      const 模块路径 = this.读取字符串();
+      let 模块路径 = this.读取字符串();
+      // 如果是 .jy 文件，改为 .js
+      模块路径 = 模块路径.replace(/\.jy["']$/, '.js"');
       this.输出 += `const ${变量名} = require(${模块路径});\n`;
     } else {
       const 值 = this.表达式();
@@ -405,6 +407,7 @@ class 甲言编译器 {
     // 处理二元运算符
     this.跳过空白和注释();
     const 运算符映射 = {
+      '+': '+', '-': '-', '*': '*', '/': '/', '%': '%',
       '>': '>', '<': '<', '>=': '>=', '<=': '<=',
       '==': '===', '!=': '!==',
       '&&': '&&', '||': '||'
@@ -427,6 +430,13 @@ class 甲言编译器 {
    */
   主表达式() {
     this.跳过空白和注释();
+    
+    // 一元运算符
+    if (this.当前字符 === '!') {
+      this.下一个字符(); // 跳过 !
+      this.跳过空白和注释();
+      return `!${this.主表达式()}`;
+    }
     
     // 字符串
     if (this.当前字符 === '『') {
@@ -462,27 +472,46 @@ class 甲言编译器 {
       
       const js代码部分 = [];
       let 括号深度 = 1;
+      let 当前部分 = '';
       
       while (this.当前字符 && 括号深度 > 0) {
         if (this.当前字符 === '『') {
+          // 保存之前的部分
+          if (当前部分) {
+            js代码部分.push(当前部分);
+            当前部分 = '';
+          }
           // JS中的字符串部分
           const 字符串 = this.读取字符串();
           js代码部分.push(字符串);
         } else if (this.当前字符 === '「') {
+          // 保存之前的部分
+          if (当前部分) {
+            js代码部分.push(当前部分);
+            当前部分 = '';
+          }
           // JS中的标识符
           const 标识符 = this.读取标识符();
           js代码部分.push(标识符);
         } else if (this.当前字符 === '（') {
           括号深度++;
+          当前部分 += this.当前字符;
           this.下一个字符();
         } else if (this.当前字符 === '）') {
           括号深度--;
           if (括号深度 > 0) {
+            当前部分 += this.当前字符;
             this.下一个字符();
           }
         } else {
+          当前部分 += this.当前字符;
           this.下一个字符();
         }
+      }
+      
+      // 保存最后的部分
+      if (当前部分) {
+        js代码部分.push(当前部分);
       }
       
       if (this.当前字符 !== '）') {
@@ -490,7 +519,21 @@ class 甲言编译器 {
       }
       this.下一个字符(); // 跳过 ）
       
-      return `(${js代码部分.join('')})`;
+      // 处理JS代码部分，确保正确的连接
+      let js代码 = '';
+      for (let i = 0; i < js代码部分.length; i++) {
+        const 部分 = js代码部分[i];
+        if (i > 0 && 
+            // 如果前一部分不是以运算符结尾，且当前部分不是以运算符开头
+            !(/[+\-*/%<>=!&|,;:?()\[\]{}]$/.test(js代码部分[i-1])) &&
+            !(/^[+\-*/%<>=!&|,;:?()\[\]{}]/.test(部分))) {
+          // 添加一个空格以避免语法错误
+          js代码 += ' ';
+        }
+        js代码 += 部分;
+      }
+      
+      return `(${js代码})`;
     }
     
     // 函数表达式
@@ -739,10 +782,15 @@ if (typeof require !== 'undefined' && require.main === module) {
   const path = require('path');
   
   const 输入文件 = process.argv[2];
-  const 输出文件 = process.argv[3];
   
   if (!输入文件) {
-    console.log('用法: node compiler.js <输入文件.jy> [输出文件.js]');
+    console.log('用法: node compiler.js <输入文件.jy>');
+    process.exit(1);
+  }
+  
+  // 检查文件扩展名
+  if (!输入文件.endsWith('.jy')) {
+    console.error('错误: 输入文件必须是 .jy 文件');
     process.exit(1);
   }
   
@@ -750,12 +798,11 @@ if (typeof require !== 'undefined' && require.main === module) {
     const 甲言代码 = fs.readFileSync(输入文件, 'utf8');
     const js代码 = 编译甲言(甲言代码);
     
-    if (输出文件) {
-      fs.writeFileSync(输出文件, js代码);
-      console.log(`成功编译到 ${输出文件}`);
-    } else {
-      console.log(js代码);
-    }
+    // 生成输出文件名 - 同目录同名的 .js 文件
+    const 输出文件 = 输入文件.replace(/\.jy$/, '.js');
+    
+    fs.writeFileSync(输出文件, js代码);
+    console.log(`成功编译: ${输入文件} → ${输出文件}`);
   } catch (错误) {
     console.error(`错误: ${错误.message}`);
     process.exit(1);
